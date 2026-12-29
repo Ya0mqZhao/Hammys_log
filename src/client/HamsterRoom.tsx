@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Activity, Entry, EntryType } from '../shared/types';
 import { HAMSTER_FRAMES, HEART_PIXELS, type HamsterFrameName } from './pixelArt';
 
@@ -65,6 +65,151 @@ const SPOTS: Record<Activity, Spot> = {
   wheel: { cx: 212, footY: 152, facing: 1 },
   feeling: { cx: 160, footY: 153, facing: 1 },
 };
+
+// Words in a feeling note that point to a room object. Other entry types
+// already belong to their object, so they map straight to their own spot.
+const FEELING_RULES: Array<{ activity: Activity; pattern: RegExp }> = [
+  {
+    activity: 'wheel',
+    pattern: /\b(commut\w*|on (my|the) way|running|run|jog\w*|wheel|walk\w*|gym|exercise|bike|cycl\w*|travel\w*|late)\b/,
+  },
+  { activity: 'water', pattern: /\b(drink\w*|drank|sip\w*|water|coffee|tea|milk|juice|latte|cup|thirsty)\b/ },
+  { activity: 'food', pattern: /\b(eat\w*|ate|food|lunch|dinner|breakfast|snack\w*|meal|noodle\w*|rice|hungry|bite)\b/ },
+  { activity: 'sleep', pattern: /\b(sleep\w*|nap\w*|rest\w*|bed|tired|snooze|dream\w*)\b/ },
+  { activity: 'work', pattern: /\b(work\w*|table|report|stud\w*|meeting|wrote|writ\w*|read\w*|office|class)\b/ },
+];
+
+/** Pick the room action for the newest log entry. */
+export function activityForEntry(entry: Entry): Activity {
+  if (entry.type !== 'feeling') return entry.type;
+  const text = `${entry.title} ${entry.details}`.toLowerCase();
+  let best: { activity: Activity; index: number } | null = null;
+  for (const rule of FEELING_RULES) {
+    const match = rule.pattern.exec(text);
+    if (match && (best === null || match.index < best.index)) {
+      best = { activity: rule.activity, index: match.index };
+    }
+  }
+  return best ? best.activity : 'feeling';
+}
+
+const STORAGE_KEY = 'manqi-room-last-log';
+const WALK_STEP = 8;
+const TICK_MS = 125;
+
+interface Scene {
+  x: number;
+  footY: number;
+  facing: 1 | -1;
+  target: Activity;
+  walking: boolean;
+  from: Spot;
+  to: Spot;
+  totalTicks: number;
+  elapsedTicks: number;
+}
+
+interface SavedScene {
+  entryId: string | null;
+  activity: Activity;
+}
+
+function readSavedScene(): SavedScene | null {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SavedScene>;
+    const activity = parsed.activity;
+    if (typeof activity !== 'string' || !(activity in SPOTS)) return null;
+    return { entryId: typeof parsed.entryId === 'string' ? parsed.entryId : null, activity: activity as Activity };
+  } catch {
+    return null;
+  }
+}
+
+function saveSceneState(entryId: string | null, activity: Activity) {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ entryId, activity }));
+  } catch {
+    // A private window may refuse storage. The room still works.
+  }
+}
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+}
+
+function beginWalk(scene: Scene, from: Spot, activity: Activity) {
+  const to = SPOTS[activity];
+  const dx = to.cx - from.cx;
+  const dy = to.footY - from.footY;
+  const distance = Math.hypot(dx, dy);
+  scene.from = { ...from };
+  scene.to = { ...to };
+  scene.target = activity;
+  scene.x = from.cx;
+  scene.footY = from.footY;
+  scene.facing = distance > 0 ? (dx !== 0 ? (dx > 0 ? 1 : -1) : from.facing) : to.facing;
+  scene.walking = distance > 0;
+  scene.totalTicks = Math.max(1, Math.round(distance / WALK_STEP));
+  scene.elapsedTicks = 0;
+}
+
+function jumpScene(scene: Scene, activity: Activity) {
+  const to = SPOTS[activity];
+  scene.x = to.cx;
+  scene.footY = to.footY;
+  scene.facing = to.facing;
+  scene.target = activity;
+  scene.walking = false;
+  scene.from = { ...to };
+  scene.to = { ...to };
+  scene.totalTicks = 1;
+  scene.elapsedTicks = 0;
+}
+
+function createScene(activity: Activity, entryId: string | null, isToday: boolean): Scene {
+  const target = SPOTS[activity];
+  const base: Scene = {
+    x: target.cx,
+    footY: target.footY,
+    facing: target.facing,
+    target: activity,
+    walking: false,
+    from: { ...target },
+    to: { ...target },
+    totalTicks: 1,
+    elapsedTicks: 0,
+  };
+  if (!isToday) return base;
+
+  // On the first load after the newest log changed, walk from the last spot.
+  const saved = readSavedScene();
+  if (saved && saved.entryId !== entryId) {
+    beginWalk(base, SPOTS[saved.activity], activity);
+  }
+  return base;
+}
+
+function stepScene(scene: Scene) {
+  if (!scene.walking) return;
+  scene.elapsedTicks += 1;
+  const t = Math.min(1, scene.elapsedTicks / scene.totalTicks);
+  const dx = scene.to.cx - scene.from.cx;
+  scene.x = scene.from.cx + dx * t;
+  scene.footY = scene.from.footY + (scene.to.footY - scene.from.footY) * t;
+  if (dx !== 0) scene.facing = dx > 0 ? 1 : -1;
+  if (t >= 1) {
+    scene.x = scene.to.cx;
+    scene.footY = scene.to.footY;
+    scene.facing = scene.to.facing;
+    scene.walking = false;
+  }
+}
 
 function rect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, color: string) {
   ctx.fillStyle = color;
@@ -284,14 +429,20 @@ function pickFrame(activity: Activity, tick: number, rubbing: boolean): { frame:
 
 function drawRoom(
   ctx: CanvasRenderingContext2D,
-  activity: Activity,
+  scene: Scene,
   tick: number,
   rubbing: boolean,
 ) {
   ctx.imageSmoothingEnabled = false;
   rect(ctx, 0, 0, W, H, C.bg);
 
-  const spot = SPOTS[activity];
+  // The object reacts only after Manqi arrives. During a walk nothing is active.
+  const activity: Activity | null = scene.walking ? null : scene.target;
+  const spot: Spot = {
+    cx: Math.round(scene.x),
+    footY: Math.round(scene.footY),
+    facing: scene.facing,
+  };
 
   // Everything inside the glass tank is clipped to the interior.
   ctx.save();
@@ -323,7 +474,15 @@ function drawRoom(
   // A flat two-pixel ground line under Manqi.
   rect(ctx, spot.cx - 14, Math.min(156, spot.footY + 1), 28, 2, activity === 'sleep' ? C.grey : C.bedDark);
 
-  const { frame, xShift } = pickFrame(activity, tick, rubbing);
+  let frame: HamsterFrameName;
+  let xShift = 0;
+  if (rubbing) {
+    frame = 'happy';
+  } else if (scene.walking) {
+    frame = tick % 2 === 0 ? 'walkA' : 'walkB';
+  } else {
+    ({ frame, xShift } = pickFrame(scene.target, tick, false));
+  }
   drawHamster(ctx, frame, spot, xShift);
 
   const top = spot.footY - 20;
@@ -403,43 +562,103 @@ function boxStyle(x: number, y: number, w: number, h: number) {
   };
 }
 
-export function HamsterRoom({ activity, dayLabel, rubbing, onHeadRub, onOpenWeek, onSelectObject }: HamsterRoomProps) {
+export function HamsterRoom({
+  activity,
+  latestEntry,
+  isToday,
+  dayLabel,
+  rubbing,
+  onHeadRub,
+  onOpenWeek,
+  onSelectObject,
+}: HamsterRoomProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const entryId = latestEntry?.id ?? null;
+  const sceneRef = useRef<Scene | null>(null);
+  if (sceneRef.current === null) {
+    sceneRef.current = createScene(activity, entryId, isToday);
+  }
+  const initialScene = sceneRef.current;
+  const [hitSpot, setHitSpot] = useState<Spot>(() => ({
+    cx: Math.round(initialScene.x),
+    footY: Math.round(initialScene.footY),
+    facing: initialScene.facing,
+  }));
+  const lastActivity = useRef(activity);
+  const rubbingRef = useRef(rubbing);
+  const paintRef = useRef<(() => void) | null>(null);
+
+  // A new newest log makes Manqi walk to the matching object on today's room.
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (!scene) return;
+    if (activity !== lastActivity.current) {
+      lastActivity.current = activity;
+      if (prefersReducedMotion()) {
+        jumpScene(scene, activity);
+      } else {
+        beginWalk(scene, { cx: scene.x, footY: scene.footY, facing: scene.facing }, activity);
+      }
+      const spot = SPOTS[activity];
+      if (!scene.walking) setHitSpot({ cx: spot.cx, footY: spot.footY, facing: spot.facing });
+      paintRef.current?.();
+    }
+    if (isToday) saveSceneState(entryId, activity);
+  }, [activity, entryId, isToday]);
+
+  useEffect(() => {
+    rubbingRef.current = rubbing;
+    paintRef.current?.();
+  }, [rubbing]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!canvas) return undefined;
     const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    if (!ctx) return undefined;
 
     let raf = 0;
     let last = 0;
     let tick = 0;
-    const reduceMotion =
-      typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     const paint = () => {
       ctx.imageSmoothingEnabled = false;
-      drawRoom(ctx, activity, tick, rubbing);
+      const scene = sceneRef.current;
+      if (scene) drawRoom(ctx, scene, tick, rubbingRef.current);
     };
+    paintRef.current = paint;
 
     paint();
-    if (reduceMotion) return undefined;
+    if (prefersReducedMotion()) {
+      return () => {
+        paintRef.current = null;
+      };
+    }
 
     const loop = (time: number) => {
-      if (time - last >= 125) {
+      if (time - last >= TICK_MS) {
         tick += 1;
         last = time;
+        const scene = sceneRef.current;
+        if (scene) {
+          const wasWalking = scene.walking;
+          stepScene(scene);
+          if (wasWalking) {
+            setHitSpot({ cx: Math.round(scene.x), footY: Math.round(scene.footY), facing: scene.facing });
+          }
+        }
         paint();
       }
       raf = window.requestAnimationFrame(loop);
     };
     raf = window.requestAnimationFrame(loop);
-    return () => window.cancelAnimationFrame(raf);
-  }, [activity, rubbing]);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      paintRef.current = null;
+    };
+  }, []);
 
-  const spot = SPOTS[activity];
-  const hitStyle = boxStyle(spot.cx - 15, spot.footY - 22, 30, 26);
+  const hitStyle = boxStyle(hitSpot.cx - 15, hitSpot.footY - 22, 30, 26);
 
   return (
     <div className="room-panel">

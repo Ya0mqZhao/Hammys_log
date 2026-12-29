@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import type { Activity, EntryType, WeekResponse } from '../shared/types';
 import { getWeek, giveHeadRub } from './api';
 import { addDaysKey, formatDayLong, formatSceneDay, weekdayIndex } from './dates';
-import { HamsterRoom } from './HamsterRoom';
+import { HamsterRoom, activityForEntry } from './HamsterRoom';
 import { LogOverlay, WeekOverlay } from './RoomOverlays';
 import { PixelMoon, PixelPaw } from './icons';
 import './room.css';
@@ -169,9 +169,12 @@ export function PublicApp() {
   );
   const entries = selectedLog?.entries || [];
   const latest = entries.length ? entries[entries.length - 1] : null;
-  const activity: Activity = latest ? latest.type : 'idle';
-
   const isToday = Boolean(week && selectedDay === week.today);
+  // On today's room Manqi acts out the newest log overall. A past day replays
+  // the last thing logged on that day.
+  const latestEntry = isToday ? week?.latestEntry ?? null : latest;
+  const activity: Activity = latestEntry ? activityForEntry(latestEntry) : 'idle';
+
   const dayLabel = week && selectedDay ? formatSceneDay(selectedDay, isToday) : '';
   const dayName = week && selectedDay ? formatDayLong(selectedDay) : '';
   const sky: Sky = week && isToday ? skyFor(week.nowHour) : 'day';
@@ -252,7 +255,7 @@ export function PublicApp() {
           <HamsterRoom
             key={selectedDay || 'day'}
             activity={activity}
-            latestEntry={latest}
+            latestEntry={latestEntry}
             dayLabel={dayLabel}
             isToday={isToday}
             sky={sky}

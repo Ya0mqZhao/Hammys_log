@@ -677,6 +677,10 @@ app.get('/api/week', async (c) => {
     byDate.get(row.local_date)?.entries.push(mapEntry(row));
   }
 
+  const latestRow = await c.env.DB.prepare(
+    `SELECT ${ENTRY_COLUMNS} FROM entries ORDER BY occurred_at DESC, id DESC LIMIT 1`,
+  ).first<EntryRow>();
+
   const now = nowParts();
   const response: WeekResponse = {
     weekStart,
@@ -686,6 +690,7 @@ app.get('/api/week', async (c) => {
     nowHour: now.hour,
     nowMinute: now.minute,
     days,
+    latestEntry: latestRow ? mapEntry(latestRow) : null,
   };
   return c.json(response);
 });

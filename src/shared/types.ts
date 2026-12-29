@@ -27,6 +27,7 @@ export interface WeekResponse {
   nowHour: number;
   nowMinute: number;
   days: DayLog[];
+  latestEntry: Entry | null;
 }
 
 export interface EntryTypeInfo {
