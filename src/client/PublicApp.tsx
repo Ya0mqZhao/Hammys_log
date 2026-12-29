@@ -175,7 +175,6 @@ export function PublicApp() {
   const dayLabel = week && selectedDay ? formatSceneDay(selectedDay, isToday) : '';
   const dayName = week && selectedDay ? formatDayLong(selectedDay) : '';
   const sky: Sky = week && isToday ? skyFor(week.nowHour) : 'day';
-  const overlayEntries = overlayType ? entries.filter((entry) => entry.type === overlayType) : [];
 
   const handleHeadRub = () => {
     void giveHeadRub().catch(() => undefined);
@@ -297,7 +296,6 @@ export function PublicApp() {
               week={week}
               selectedDay={selectedDay || week.today}
               isToday={isToday}
-              entries={overlayEntries}
               onClose={() => setOverlayType(null)}
               onSaved={async () => {
                 await loadWeek(undefined, week.today, false);

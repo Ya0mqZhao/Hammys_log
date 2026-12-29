@@ -259,6 +259,111 @@
   pointer-events: auto;
 }
 
+/* ---------- Object popup tabs and history ---------- */
+
+.overlay-tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.overlay-tab {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 8px 10px;
+  color: var(--cream);
+  background: var(--panel-2);
+  border: 2px solid var(--ink);
+  box-shadow: 2px 2px 0 var(--shadow);
+  font-family: var(--font-display);
+  font-size: 8px;
+  font-weight: 400;
+  line-height: 1.5;
+  text-align: center;
+  text-transform: uppercase;
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.overlay-tab:hover {
+  background: var(--panel-3);
+}
+
+.overlay-tab:active {
+  transform: translate(2px, 2px);
+  box-shadow: 0 0 0 var(--shadow);
+}
+
+.overlay-tab.is-active {
+  color: #1b1022;
+  background: var(--orange);
+}
+
+.overlay-tab.is-active:hover {
+  background: var(--orange-2);
+}
+
+.overlay-tab-count {
+  display: inline-grid;
+  min-width: 17px;
+  height: 15px;
+  place-items: center;
+  padding: 0 2px;
+  color: var(--cream);
+  background: var(--ink);
+  font-family: var(--font-display);
+  font-size: 6px;
+  line-height: 1;
+}
+
+.overlay-tab.is-active .overlay-tab-count {
+  color: var(--ink);
+  background: var(--cream);
+}
+
+.overlay-history .week-head {
+  margin-bottom: 0;
+}
+
+.history-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+}
+
+.history-list {
+  margin-bottom: 0;
+}
+
+.history-day {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.history-day-title {
+  margin-top: 2px;
+  color: var(--mint);
+  font-family: var(--font-display);
+  font-size: 7px;
+  font-weight: 400;
+  line-height: 1.6;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+}
+
+.history-list .entry-photo {
+  max-height: 170px;
+  aspect-ratio: 16 / 9;
+}
+
 .room-fit .room-day-tag:hover {
   background: var(--panel-3);
 }

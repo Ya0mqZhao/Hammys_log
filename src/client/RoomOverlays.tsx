@@ -1,8 +1,15 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ENTRY_INFO, type Entry, type EntryType, type WeekResponse } from '../shared/types';
-import { ApiError, api, createEntry } from './api';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { ENTRY_INFO, type EntryType, type WeekResponse } from '../shared/types';
+import { ApiError, api, createEntry, getWeek } from './api';
 import { EntryCard } from './EntryCard';
-import { countLabel, dayNumber, formatDayLong, formatWeekRange, weekdayLetter } from './dates';
+import {
+  addDaysKey,
+  countLabel,
+  dayNumber,
+  formatDayLong,
+  formatWeekRange,
+  weekdayLetter,
+} from './dates';
 import { PixelCamera, PixelMoon, PixelPaw, PixelStar, TypeIcon } from './icons';
 import { formatPhotoBytes, PHOTO_ACCEPT, preparePhoto, type PreparedPhoto } from './photos';
 
@@ -131,22 +138,25 @@ export function WeekOverlay({ week, selectedDay, onChangeWeek, onSelectDay, onBa
 /* ---------- Object log overlay ---------- */
 
 type AuthState = 'checking' | 'signin' | 'ready';
+type OverlayTab = 'add' | 'history';
 
 interface LogOverlayProps {
   type: EntryType;
   week: WeekResponse;
   selectedDay: string;
   isToday: boolean;
-  entries: Entry[];
   onClose: () => void;
   onSaved: () => Promise<void>;
   onBackToToday: () => void;
 }
 
-export function LogOverlay({ type, selectedDay, isToday, entries, onClose, onSaved, onBackToToday }: LogOverlayProps) {
+export function LogOverlay({ type, week, selectedDay, isToday, onClose, onSaved, onBackToToday }: LogOverlayProps) {
   const info = ENTRY_INFO[type];
   const labels = OBJECT_TITLES[type];
   const dayName = formatDayLong(selectedDay);
+
+  const [tab, setTab] = useState<OverlayTab>(isToday ? 'add' : 'history');
+  const tabTouched = useRef(false);
 
   const [auth, setAuth] = useState<AuthState>('checking');
   const [configured, setConfigured] = useState(true);
@@ -166,6 +176,11 @@ export function LogOverlay({ type, selectedDay, isToday, entries, onClose, onSav
   const photoRef = useRef<PreparedPhoto | null>(null);
   const photoJob = useRef(0);
 
+  const [historyWeek, setHistoryWeek] = useState<WeekResponse>(week);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState('');
+  const historyRequest = useRef(0);
+
   const discardPhoto = () => {
     if (photoRef.current) {
       URL.revokeObjectURL(photoRef.current.previewUrl);
@@ -173,6 +188,23 @@ export function LogOverlay({ type, selectedDay, isToday, entries, onClose, onSav
     }
     setPhoto(null);
   };
+
+  const loadHistory = useCallback(async (start?: string) => {
+    const id = ++historyRequest.current;
+    setHistoryLoading(true);
+    setHistoryError('');
+    try {
+      const data = await getWeek(start);
+      if (id !== historyRequest.current) return;
+      setHistoryWeek(data);
+    } catch (caught) {
+      if (id === historyRequest.current) {
+        setHistoryError(caught instanceof Error ? caught.message : 'Could not load past logs. Please try again.');
+      }
+    } finally {
+      if (id === historyRequest.current) setHistoryLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -182,16 +214,20 @@ export function LogOverlay({ type, selectedDay, isToday, entries, onClose, onSav
         if (cancelled) return;
         setConfigured(me.configured);
         setAuth(me.authenticated ? 'ready' : 'signin');
+        if (!me.authenticated && isToday && !tabTouched.current) setTab('history');
       } catch {
-        if (!cancelled) setAuth('signin');
+        if (cancelled) return;
+        setAuth('signin');
+        if (isToday && !tabTouched.current) setTab('history');
       }
     })();
     return () => {
       cancelled = true;
       photoJob.current += 1;
+      historyRequest.current += 1;
       if (photoRef.current) URL.revokeObjectURL(photoRef.current.previewUrl);
     };
-  }, []);
+  }, [isToday]);
 
   const handleLogin = async (event: FormEvent) => {
     event.preventDefault();
@@ -270,6 +306,7 @@ export function LogOverlay({ type, selectedDay, isToday, entries, onClose, onSav
       setSuccess(`Logged at ${result.entry.timeLabel} Pacific${chosenPhoto ? ' with a photo' : ''}. Manqi is updating!`);
       try {
         await onSaved();
+        void loadHistory(historyWeek.weekStart);
       } catch {
         setSuccess('Saved! Refresh in a moment to see it on the room.');
       }
@@ -287,6 +324,23 @@ export function LogOverlay({ type, selectedDay, isToday, entries, onClose, onSav
       setSaving(false);
     }
   };
+
+  const changeHistoryWeek = (delta: number) => {
+    const targetStart = addDaysKey(historyWeek.weekStart, delta * 7);
+    if (targetStart > historyWeek.currentWeekStart) return;
+    void loadHistory(targetStart);
+  };
+
+  const historyGroups = [...historyWeek.days]
+    .sort((a, b) => (a.date < b.date ? 1 : -1))
+    .map((day) => ({
+      date: day.date,
+      entries: [...day.entries].filter((entry) => entry.type === type).reverse(),
+    }))
+    .filter((group) => group.entries.length > 0);
+  const historyCount = historyGroups.reduce((sum, group) => sum + group.entries.length, 0);
+  const canGoNewer = historyWeek.weekStart < historyWeek.currentWeekStart;
+  const placeLower = labels.place.toLowerCase();
 
   const addSection = !isToday ? (
     <div className="overlay-section">
@@ -575,6 +629,85 @@ export function LogOverlay({ type, selectedDay, isToday, entries, onClose, onSav
     </form>
   );
 
+  const historySection = (
+    <div
+      className="overlay-section overlay-history"
+      id="overlay-panel-history"
+      role="tabpanel"
+      aria-labelledby="overlay-tab-history"
+    >
+      <div className="week-head">
+        <button
+          className="week-arrow"
+          type="button"
+          onClick={() => changeHistoryWeek(-1)}
+          aria-label="Go to the previous week"
+        >
+          <span aria-hidden="true">&lt;</span>
+        </button>
+        <div className="week-title">
+          <span className="eyebrow">
+            {historyWeek.weekStart === historyWeek.currentWeekStart ? 'This week' : 'Looking back'}
+          </span>
+          <strong>{formatWeekRange(historyWeek.weekStart, historyWeek.weekEnd)}</strong>
+        </div>
+        <button
+          className="week-arrow"
+          type="button"
+          onClick={() => changeHistoryWeek(1)}
+          disabled={!canGoNewer}
+          aria-label="Go to the next week"
+        >
+          <span aria-hidden="true">&gt;</span>
+        </button>
+      </div>
+
+      <div className="history-meta">
+        <span className="overlay-note">
+          {historyLoading
+            ? 'Looking back…'
+            : historyCount === 0
+              ? `No ${placeLower} logs this week.`
+              : `${historyCount} ${placeLower} log${historyCount === 1 ? '' : 's'} this week`}
+        </span>
+        {historyWeek.weekStart !== historyWeek.currentWeekStart && (
+          <button className="text-button" type="button" onClick={() => void loadHistory()}>
+            This week
+          </button>
+        )}
+      </div>
+
+      {historyError && (
+        <p className="form-error" role="alert">
+          {historyError}
+        </p>
+      )}
+
+      {historyGroups.length > 0 && (
+        <div className="entry-list overlay-entries history-list">
+          {historyGroups.map((group) => (
+            <div className="history-day" key={group.date}>
+              <h3 className="history-day-title">
+                {formatDayLong(group.date)}
+                {group.date === historyWeek.today ? ' · Today' : ''}
+              </h3>
+              {group.entries.map((entry) => (
+                <EntryCard key={entry.id} entry={entry} compact />
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {!historyLoading && !historyError && historyGroups.length === 0 && (
+        <div className="overlay-empty">
+          <PixelPaw size={20} />
+          <span>No {placeLower} logs this week. Step back to an earlier week with the arrow.</span>
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <div className="room-overlay" onPointerDown={(event) => closeOnBackdrop(event, onClose)}>
       <section
@@ -601,20 +734,51 @@ export function LogOverlay({ type, selectedDay, isToday, entries, onClose, onSav
 
         <p className="overlay-day">{dayName}</p>
 
-        {entries.length > 0 ? (
-          <div className="entry-list overlay-entries">
-            {entries.map((entry) => (
-              <EntryCard key={entry.id} entry={entry} compact />
-            ))}
+        <div className="overlay-tabs" role="tablist" aria-label={`${labels.place} actions`}>
+          <button
+            id="overlay-tab-add"
+            type="button"
+            role="tab"
+            aria-selected={tab === 'add'}
+            aria-controls="overlay-panel-add"
+            className={`overlay-tab${tab === 'add' ? ' is-active' : ''}`}
+            onClick={() => {
+              tabTouched.current = true;
+              setTab('add');
+            }}
+          >
+            Log it
+          </button>
+          <button
+            id="overlay-tab-history"
+            type="button"
+            role="tab"
+            aria-selected={tab === 'history'}
+            aria-controls="overlay-panel-history"
+            className={`overlay-tab${tab === 'history' ? ' is-active' : ''}`}
+            onClick={() => {
+              tabTouched.current = true;
+              setTab('history');
+              if (historyWeek.weekStart === week.weekStart && !historyLoading) {
+                // Keep showing the room's week, refreshed in the background.
+                void loadHistory(historyWeek.weekStart);
+              }
+            }}
+          >
+            View log
+            {historyCount > 0 && (
+              <span className="overlay-tab-count">{historyCount > 9 ? '9+' : historyCount}</span>
+            )}
+          </button>
+        </div>
+
+        {tab === 'add' ? (
+          <div id="overlay-panel-add" role="tabpanel" aria-labelledby="overlay-tab-add">
+            {addSection}
           </div>
         ) : (
-          <div className="overlay-empty">
-            <PixelPaw size={20} />
-            <span>{labels.empty}</span>
-          </div>
+          historySection
         )}
-
-        {addSection}
       </section>
     </div>
   );
