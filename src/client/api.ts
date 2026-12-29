@@ -73,8 +73,14 @@ export function getWeek(start?: string): Promise<WeekResponse> {
   return api<WeekResponse>(`/api/week${query}`);
 }
 
-export function createEntry(input: EntryFields, photo?: Blob | null): Promise<{ entry: Entry }> {
-  return send<{ entry: Entry }>('/api/entries', { method: 'POST', body: entryForm(input, photo) });
+export async function createEntry(input: EntryFields, photo?: Blob | null): Promise<{ entry: Entry }> {
+  const result = await send<{ entry: Entry }>('/api/entries', { method: 'POST', body: entryForm(input, photo) });
+  // The admin page has no room. Open the room right away, so Manqi walks to
+  // the new log and acts it out there.
+  if (window.location.pathname === '/admin' || window.location.pathname.startsWith('/admin/')) {
+    window.location.assign('/');
+  }
+  return result;
 }
 
 export function attachEntryPhoto(id: string, photo: Blob): Promise<{ entry: Entry }> {

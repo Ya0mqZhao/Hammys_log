@@ -256,6 +256,7 @@ export function PublicApp() {
             key={selectedDay || 'day'}
             activity={activity}
             latestEntry={latestEntry}
+            overlayOpen={Boolean(overlayType)}
             dayLabel={dayLabel}
             isToday={isToday}
             sky={sky}

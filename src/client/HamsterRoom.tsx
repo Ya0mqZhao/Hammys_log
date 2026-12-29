@@ -7,6 +7,7 @@ type Sky = 'day' | 'dusk' | 'night';
 interface HamsterRoomProps {
   activity: Activity;
   latestEntry: Entry | null;
+  overlayOpen: boolean;
   dayLabel: string;
   isToday: boolean;
   sky: Sky;
@@ -95,6 +96,7 @@ export function activityForEntry(entry: Entry): Activity {
 
 const STORAGE_KEY = 'manqi-room-last-log';
 const WALK_STEP = 8;
+const MIN_WALK_TICKS = 5;
 const TICK_MS = 125;
 
 interface Scene {
@@ -155,7 +157,7 @@ function beginWalk(scene: Scene, from: Spot, activity: Activity) {
   scene.footY = from.footY;
   scene.facing = distance > 0 ? (dx !== 0 ? (dx > 0 ? 1 : -1) : from.facing) : to.facing;
   scene.walking = distance > 0;
-  scene.totalTicks = Math.max(1, Math.round(distance / WALK_STEP));
+  scene.totalTicks = Math.max(MIN_WALK_TICKS, Math.round(distance / WALK_STEP));
   scene.elapsedTicks = 0;
 }
 
@@ -185,12 +187,16 @@ function createScene(activity: Activity, entryId: string | null, isToday: boolea
     totalTicks: 1,
     elapsedTicks: 0,
   };
-  if (!isToday) return base;
+  if (!isToday || prefersReducedMotion()) return base;
 
   // On the first load after the newest log changed, walk from the last spot.
   const saved = readSavedScene();
-  if (saved && saved.entryId !== entryId) {
-    beginWalk(base, SPOTS[saved.activity], activity);
+  if (saved) {
+    if (saved.entryId !== entryId) beginWalk(base, SPOTS[saved.activity], activity);
+  } else if (entryId !== null) {
+    // A new device has no saved spot yet. Walk in from the middle of the room
+    // so the newest log still gets a visible walk on load.
+    beginWalk(base, SPOTS.idle, activity);
   }
   return base;
 }
@@ -565,6 +571,7 @@ function boxStyle(x: number, y: number, w: number, h: number) {
 export function HamsterRoom({
   activity,
   latestEntry,
+  overlayOpen,
   isToday,
   dayLabel,
   rubbing,
@@ -589,9 +596,10 @@ export function HamsterRoom({
   const paintRef = useRef<(() => void) | null>(null);
 
   // A new newest log makes Manqi walk to the matching object on today's room.
+  // An open log popup hides the room, so hold the walk until the popup closes.
   useEffect(() => {
     const scene = sceneRef.current;
-    if (!scene) return;
+    if (!scene || overlayOpen) return;
     if (activity !== lastActivity.current) {
       lastActivity.current = activity;
       if (prefersReducedMotion()) {
@@ -604,7 +612,7 @@ export function HamsterRoom({
       paintRef.current?.();
     }
     if (isToday) saveSceneState(entryId, activity);
-  }, [activity, entryId, isToday]);
+  }, [activity, entryId, isToday, overlayOpen]);
 
   useEffect(() => {
     rubbingRef.current = rubbing;
