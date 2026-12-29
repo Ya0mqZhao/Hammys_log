@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.wrangler/
+.dev.vars
+.env
+.env.*
+.secrets-temp/
+*.log
+.DS_Store
+
+.qa/
