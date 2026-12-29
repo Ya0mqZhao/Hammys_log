@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import type { Activity, Entry } from '../shared/types';
+import type { Activity, Entry, EntryType } from '../shared/types';
 import { HAMSTER_FRAMES, HEART_PIXELS, type HamsterFrameName } from './pixelArt';
 
 type Sky = 'day' | 'dusk' | 'night';
@@ -12,6 +12,8 @@ interface HamsterRoomProps {
   sky: Sky;
   rubbing: boolean;
   onHeadRub: () => void;
+  onOpenWeek: () => void;
+  onSelectObject: (type: EntryType) => void;
 }
 
 const W = 320;
@@ -374,7 +376,34 @@ function drawRoom(
   }
 }
 
-export function HamsterRoom({ activity, dayLabel, rubbing, onHeadRub }: HamsterRoomProps) {
+interface ObjectHotspot {
+  type: EntryType;
+  label: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+// Tap areas for the room objects, in the 320 x 180 canvas grid.
+const OBJECT_HOTSPOTS: ObjectHotspot[] = [
+  { type: 'sleep', label: 'Bed', x: 58, y: 118, w: 60, h: 32 },
+  { type: 'water', label: 'Water bottle', x: 32, y: 44, w: 38, h: 80 },
+  { type: 'food', label: 'Food bowl', x: 119, y: 128, w: 43, h: 25 },
+  { type: 'work', label: 'Table', x: 181, y: 114, w: 46, h: 36 },
+  { type: 'wheel', label: 'Wheel', x: 228, y: 76, w: 68, h: 74 },
+];
+
+function boxStyle(x: number, y: number, w: number, h: number) {
+  return {
+    left: `${(x / W) * 100}%`,
+    top: `${(y / H) * 100}%`,
+    width: `${(w / W) * 100}%`,
+    height: `${(h / H) * 100}%`,
+  };
+}
+
+export function HamsterRoom({ activity, dayLabel, rubbing, onHeadRub, onOpenWeek, onSelectObject }: HamsterRoomProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -410,12 +439,7 @@ export function HamsterRoom({ activity, dayLabel, rubbing, onHeadRub }: HamsterR
   }, [activity, rubbing]);
 
   const spot = SPOTS[activity];
-  const hitStyle = {
-    left: `${((spot.cx - 21) / W) * 100}%`,
-    top: `${((spot.footY - 27) / H) * 100}%`,
-    width: `${(42 / W) * 100}%`,
-    height: `${(32 / H) * 100}%`,
-  };
+  const hitStyle = boxStyle(spot.cx - 15, spot.footY - 22, 30, 26);
 
   return (
     <div className="room-panel">
@@ -428,7 +452,26 @@ export function HamsterRoom({ activity, dayLabel, rubbing, onHeadRub }: HamsterR
           role="img"
           aria-label={`Pixel game room with Manqi the hamster. ${dayLabel}.`}
         />
-        <span className="room-day-tag">{dayLabel}</span>
+        <button
+          type="button"
+          className="room-day-tag"
+          onClick={onOpenWeek}
+          aria-label={`${dayLabel}. Open the week view`}
+        >
+          {dayLabel}
+        </button>
+        {OBJECT_HOTSPOTS.map((object) => (
+          <button
+            key={object.type}
+            type="button"
+            className="object-hit"
+            style={boxStyle(object.x, object.y, object.w, object.h)}
+            onClick={() => onSelectObject(object.type)}
+            aria-label={`${object.label}. Open the ${object.label.toLowerCase()} log`}
+          >
+            <span className="object-hit-tag" aria-hidden="true">{object.label}</span>
+          </button>
+        ))}
         <button
           type="button"
           className="hamster-hit"
