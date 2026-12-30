@@ -64,7 +64,8 @@ const SPOTS: Record<Activity, Spot> = {
   sleep: { cx: 88, footY: 145, facing: 1 },
   // Upright under the bottle with his back to us; the paw holds the tube.
   water: { cx: 55, footY: 151, facing: 1 },
-  food: { cx: 170, footY: 152, facing: -1 },
+  // Upright behind the bowl, front body and both paws over the rim.
+  food: { cx: 140, footY: 143, facing: 1 },
   // Behind the table: footY 131 keeps his head and belly above the tabletop.
   work: { cx: 198, footY: 131, facing: 1 },
   // Inside the wheel circle, feet on the bottom of the inner rim.
@@ -355,6 +356,25 @@ function drawWritingHand(ctx: CanvasRenderingContext2D, spot: Spot, tick: number
   rect(ctx, x + 2, y, 1, 2, P.creamDark);
 }
 
+// Both front paws rest on the food bowl rim. They tap the rim in turn while he
+// nibbles, with short orange arms from his sides behind them.
+function drawEatingPaws(ctx: CanvasRenderingContext2D, spot: Spot, tick: number) {
+  const P = HAMSTER_PALETTE;
+  const cx = Math.round(spot.cx);
+  const leftLift = tick % 2 === 0 ? 0 : 1;
+  const rightLift = tick % 2 === 0 ? 1 : 0;
+  rect(ctx, cx - 12, 138, 3, 3, P.orange);
+  rect(ctx, cx + 9, 138, 3, 3, P.orange);
+  rect(ctx, cx - 12, 140, 3, 1, P.orangeDark);
+  rect(ctx, cx + 9, 140, 3, 1, P.orangeDark);
+  rect(ctx, cx - 12, 137 - leftLift, 6, 3, P.creamLight);
+  rect(ctx, cx - 12, 139 - leftLift, 6, 1, P.creamDark);
+  rect(ctx, cx - 10, 137 - leftLift, 1, 2, P.creamDark);
+  rect(ctx, cx + 6, 137 - rightLift, 6, 3, P.creamLight);
+  rect(ctx, cx + 6, 139 - rightLift, 6, 1, P.creamDark);
+  rect(ctx, cx + 8, 137 - rightLift, 1, 2, P.creamDark);
+}
+
 function drawWaterBottle(ctx: CanvasRenderingContext2D, active: boolean, tick: number) {
   // Hanger and cap.
   rect(ctx, 43, 49, 12, 3, C.frame);
@@ -441,8 +461,9 @@ function drawHamster(
   frame: HamsterFrameName,
   spot: Spot,
   xShift: number,
+  yShift = 0,
 ) {
-  const top = spot.footY - 20;
+  const top = spot.footY - 20 + yShift;
   for (const part of HAMSTER_FRAMES[frame]) {
     const x =
       spot.facing === 1
@@ -473,7 +494,7 @@ function pickFrame(activity: Activity, tick: number, rubbing: boolean): { frame:
     case 'water':
       return { frame: 'drinkBack', xShift: 0 };
     case 'food':
-      return { frame: tick % 2 === 0 ? 'eat' : 'blink', xShift: tick % 2 === 0 ? 0 : 1 };
+      return { frame: tick % 2 === 0 ? 'eat' : 'eatBlink', xShift: 0 };
     case 'wheel':
       return { frame: tick % 2 === 0 ? 'walkA' : 'walkB', xShift: tick % 4 < 2 ? -1 : 1 };
     case 'work':
@@ -526,7 +547,8 @@ function drawRoom(
   drawWaterBottle(ctx, activity === 'water', tick);
   drawBed(ctx);
   drawWheel(ctx, activity === 'wheel', tick);
-  drawBowl(ctx, activity === 'food', tick);
+  // The eating bowl is drawn later, in front of his belly.
+  if (activity !== 'food') drawBowl(ctx, false, tick);
 
   if (activity === 'work') {
     // Manqi sits behind the table. Draw him first, so the tabletop hides his
@@ -537,22 +559,32 @@ function drawRoom(
     if (!rubbing) drawWritingHand(ctx, spot, tick);
   } else {
     drawTable(ctx, false, tick);
-    const hidesGround = scene.target === 'wheel' || scene.target === 'work';
+    const hidesGround = scene.target === 'wheel' || scene.target === 'work' || scene.target === 'food';
     if (!hidesGround) {
       // A flat two-pixel ground line under Manqi.
       rect(ctx, spot.cx - 14, Math.min(156, spot.footY + 1), 28, 2, activity === 'sleep' ? C.grey : C.bedDark);
     }
     let frame: HamsterFrameName;
     let xShift = 0;
+    let yShift = 0;
     if (rubbing) {
-      // Keep his back to us while he drinks. Other spots get the happy face.
-      frame = !scene.walking && scene.target === 'water' ? 'drinkBack' : 'happy';
+      // Keep his back to us while he drinks and his front at the bowl.
+      if (!scene.walking && scene.target === 'water') frame = 'drinkBack';
+      else if (!scene.walking && scene.target === 'food') frame = 'eatHappy';
+      else frame = 'happy';
     } else if (scene.walking) {
       frame = tick % 2 === 0 ? 'walkA' : 'walkB';
     } else {
       ({ frame, xShift } = pickFrame(scene.target, tick, false));
+      // Small nod over the bowl as he nibbles.
+      if (scene.target === 'food') yShift = tick % 2;
     }
-    drawHamster(ctx, frame, spot, xShift);
+    drawHamster(ctx, frame, spot, xShift, yShift);
+    if (activity === 'food') {
+      // Bowl hides his lower body, then both paws go on the rim.
+      drawBowl(ctx, true, tick);
+      drawEatingPaws(ctx, spot, tick);
+    }
     if (activity === 'wheel') drawWheelRim(ctx);
   }
 
