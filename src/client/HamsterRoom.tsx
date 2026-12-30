@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Activity, Entry, EntryType } from '../shared/types';
-import { HAMSTER_FRAMES, HEART_PIXELS, type HamsterFrameName } from './pixelArt';
+import { HAMSTER_FRAMES, HAMSTER_PALETTE, HEART_PIXELS, type HamsterFrameName } from './pixelArt';
 
 type Sky = 'day' | 'dusk' | 'night';
 
@@ -57,13 +57,17 @@ interface Spot {
   facing: 1 | -1;
 }
 
+const WHEEL = { cx: 262, cy: 112, r: 34 } as const;
+
 const SPOTS: Record<Activity, Spot> = {
   idle: { cx: 160, footY: 153, facing: 1 },
   sleep: { cx: 88, footY: 145, facing: 1 },
   water: { cx: 52, footY: 151, facing: -1 },
   food: { cx: 170, footY: 152, facing: -1 },
-  work: { cx: 174, footY: 152, facing: 1 },
-  wheel: { cx: 212, footY: 152, facing: 1 },
+  // Behind the table: footY 133 keeps the head and upper body above the tabletop.
+  work: { cx: 198, footY: 133, facing: 1 },
+  // Inside the wheel circle, feet on the bottom of the inner rim.
+  wheel: { cx: WHEEL.cx, footY: WHEEL.cy + WHEEL.r - 4, facing: 1 },
   feeling: { cx: 160, footY: 153, facing: 1 },
 };
 
@@ -305,22 +309,41 @@ function drawTable(ctx: CanvasRenderingContext2D, active: boolean, tick: number)
   rect(ctx, 217, 135, 2, 12, '#c98d47');
   rect(ctx, 185, 146, 6, 2, C.frame);
   rect(ctx, 215, 146, 6, 2, C.frame);
-  // Notebook and pencil.
+  // Notebook. Manqi holds the pencil over this page.
   rect(ctx, 189, 125, 14, 5, C.frame);
   rect(ctx, 190, 125, 12, 4, C.white);
   rect(ctx, 194, 125, 1, 4, C.grey);
-  rect(ctx, 205, 127, 6, 2, C.orange);
-  rect(ctx, 210, 127, 2, 2, C.frame);
-  // Small mug.
-  rect(ctx, 204, 121, 8, 7, C.mint);
-  rect(ctx, 204, 121, 8, 2, C.frame);
-  rect(ctx, 206, 123, 4, 3, C.mintLight);
-  rect(ctx, 212, 123, 2, 4, C.mint);
+  // Small mug at the right side of the table.
+  rect(ctx, 213, 121, 8, 7, C.mint);
+  rect(ctx, 213, 121, 8, 2, C.frame);
+  rect(ctx, 215, 123, 4, 3, C.mintLight);
+  rect(ctx, 221, 123, 2, 4, C.mint);
   if (active) {
     const lift = tick % 2 === 0 ? 0 : 1;
-    rect(ctx, 206, 118 - lift, 2, 2, C.white);
-    rect(ctx, 209, 116 + lift, 2, 2, C.white);
+    rect(ctx, 215, 118 - lift, 2, 2, C.white);
+    rect(ctx, 218, 116 + lift, 2, 2, C.white);
   }
+}
+
+// Manqi's paw holds a small pencil and writes short strokes on the notebook.
+function drawWritingHand(ctx: CanvasRenderingContext2D, spot: Spot, tick: number) {
+  const P = HAMSTER_PALETTE;
+  const stroke = tick % 4;
+  const dx = stroke === 1 || stroke === 3 ? 1 : stroke === 2 ? 2 : 0;
+  const dy = stroke === 2 ? 1 : 0;
+  const x = Math.round(spot.cx) + 2 + dx;
+  // The paw stays just above the tabletop edge (y 129), whatever the foot spot is.
+  const y = 122 + dy;
+  // Pencil on the notebook page: orange shaft, wood tip, dark point, pink eraser.
+  rect(ctx, x - 10, y + 5, 1, 1, P.ink);
+  rect(ctx, x - 9, y + 4, 2, 2, P.creamDark);
+  rect(ctx, x - 7, y + 3, 6, 2, P.orange);
+  rect(ctx, x - 7, y + 4, 6, 1, P.orangeDark);
+  rect(ctx, x - 1, y + 3, 1, 2, P.pink);
+  // Paw over the pencil, with a soft shadow underneath.
+  rect(ctx, x, y, 5, 3, P.creamLight);
+  rect(ctx, x, y + 3, 5, 1, P.creamDark);
+  rect(ctx, x + 2, y, 1, 2, P.creamDark);
 }
 
 function drawWaterBottle(ctx: CanvasRenderingContext2D, active: boolean, tick: number) {
@@ -362,9 +385,7 @@ function drawWaterBottle(ctx: CanvasRenderingContext2D, active: boolean, tick: n
 }
 
 function drawWheel(ctx: CanvasRenderingContext2D, active: boolean, tick: number) {
-  const cx = 262;
-  const cy = 112;
-  const r = 34;
+  const { cx, cy, r } = WHEEL;
   pixelCircle(ctx, cx, cy, r, C.frame);
   pixelCircle(ctx, cx, cy, r - 4, C.mint);
   // Flat highlight blocks inside the wheel.
@@ -382,6 +403,28 @@ function drawWheel(ctx: CanvasRenderingContext2D, active: boolean, tick: number)
   // Simple pixel stand on the bedding.
   rect(ctx, cx - 12, cy + r - 1, 24, 3, C.frame);
   rect(ctx, cx - 18, cy + r + 2, 36, 2, C.frameDark);
+}
+
+function pixelRing(ctx: CanvasRenderingContext2D, cx: number, cy: number, rOuter: number, rInner: number, color: string) {
+  ctx.fillStyle = color;
+  for (let dy = -rOuter; dy <= rOuter; dy += 1) {
+    const outer = Math.floor(Math.sqrt(rOuter * rOuter - dy * dy));
+    if (Math.abs(dy) > rInner) {
+      ctx.fillRect(cx - outer, cy + dy, outer * 2 + 1, 1);
+    } else {
+      const inner = Math.floor(Math.sqrt(rInner * rInner - dy * dy));
+      const band = outer - inner;
+      if (band > 0) {
+        ctx.fillRect(cx - outer, cy + dy, band, 1);
+        ctx.fillRect(cx + inner + 1, cy + dy, band, 1);
+      }
+    }
+  }
+}
+
+// Redraw the wheel rim after Manqi so he stays inside the circle.
+function drawWheelRim(ctx: CanvasRenderingContext2D) {
+  pixelRing(ctx, WHEEL.cx, WHEEL.cy, WHEEL.r, WHEEL.r - 4, C.frame);
 }
 
 function drawHamster(
@@ -475,21 +518,33 @@ function drawRoom(
   drawBed(ctx);
   drawWheel(ctx, activity === 'wheel', tick);
   drawBowl(ctx, activity === 'food', tick);
-  drawTable(ctx, activity === 'work', tick);
 
-  // A flat two-pixel ground line under Manqi.
-  rect(ctx, spot.cx - 14, Math.min(156, spot.footY + 1), 28, 2, activity === 'sleep' ? C.grey : C.bedDark);
-
-  let frame: HamsterFrameName;
-  let xShift = 0;
-  if (rubbing) {
-    frame = 'happy';
-  } else if (scene.walking) {
-    frame = tick % 2 === 0 ? 'walkA' : 'walkB';
+  if (activity === 'work') {
+    // Manqi sits behind the table. Draw him first, so the tabletop hides his
+    // lower body, then add the writing paw and pencil in front of it.
+    const writeFrame: HamsterFrameName = rubbing ? 'happy' : tick % 4 === 0 ? 'blink' : 'idle';
+    drawHamster(ctx, writeFrame, spot, 0);
+    drawTable(ctx, true, tick);
+    if (!rubbing) drawWritingHand(ctx, spot, tick);
   } else {
-    ({ frame, xShift } = pickFrame(scene.target, tick, false));
+    drawTable(ctx, false, tick);
+    const hidesGround = scene.target === 'wheel' || scene.target === 'work';
+    if (!hidesGround) {
+      // A flat two-pixel ground line under Manqi.
+      rect(ctx, spot.cx - 14, Math.min(156, spot.footY + 1), 28, 2, activity === 'sleep' ? C.grey : C.bedDark);
+    }
+    let frame: HamsterFrameName;
+    let xShift = 0;
+    if (rubbing) {
+      frame = 'happy';
+    } else if (scene.walking) {
+      frame = tick % 2 === 0 ? 'walkA' : 'walkB';
+    } else {
+      ({ frame, xShift } = pickFrame(scene.target, tick, false));
+    }
+    drawHamster(ctx, frame, spot, xShift);
+    if (activity === 'wheel') drawWheelRim(ctx);
   }
-  drawHamster(ctx, frame, spot, xShift);
 
   const top = spot.footY - 20;
   if (activity === 'sleep' && !rubbing) {
