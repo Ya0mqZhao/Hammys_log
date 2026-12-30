@@ -62,10 +62,11 @@ const WHEEL = { cx: 262, cy: 112, r: 34 } as const;
 const SPOTS: Record<Activity, Spot> = {
   idle: { cx: 160, footY: 153, facing: 1 },
   sleep: { cx: 88, footY: 145, facing: 1 },
-  water: { cx: 52, footY: 151, facing: -1 },
+  // Upright under the bottle with his back to us; the paw holds the tube.
+  water: { cx: 55, footY: 151, facing: 1 },
   food: { cx: 170, footY: 152, facing: -1 },
-  // Behind the table: footY 133 keeps the head and upper body above the tabletop.
-  work: { cx: 198, footY: 133, facing: 1 },
+  // Behind the table: footY 131 keeps his head and belly above the tabletop.
+  work: { cx: 198, footY: 131, facing: 1 },
   // Inside the wheel circle, feet on the bottom of the inner rim.
   wheel: { cx: WHEEL.cx, footY: WHEEL.cy + WHEEL.r - 4, facing: 1 },
   feeling: { cx: 160, footY: 153, facing: 1 },
@@ -325,21 +326,29 @@ function drawTable(ctx: CanvasRenderingContext2D, active: boolean, tick: number)
   }
 }
 
-// Manqi's paw holds a small pencil and writes short strokes on the notebook.
+// Manqi's right arm reaches from his side to the notebook. His paw holds a
+// small pencil, and the pencil head moves across the page as he writes.
 function drawWritingHand(ctx: CanvasRenderingContext2D, spot: Spot, tick: number) {
   const P = HAMSTER_PALETTE;
+  const cx = Math.round(spot.cx);
   const stroke = tick % 4;
   const dx = stroke === 1 || stroke === 3 ? 1 : stroke === 2 ? 2 : 0;
   const dy = stroke === 2 ? 1 : 0;
-  const x = Math.round(spot.cx) + 2 + dx;
-  // The paw stays just above the tabletop edge (y 129), whatever the foot spot is.
-  const y = 122 + dy;
+  const x = cx + dx;
+  // The paw stays just above the tabletop edge (y 129), over the notebook.
+  const y = 123 + dy;
+  // Arm from his chest down to the paw, in front of the table.
+  rect(ctx, cx + 8, 121, 3, 4, P.orange);
+  rect(ctx, cx + 6, 122, 3, 3, P.orange);
+  rect(ctx, cx + 4, 123, 3, 2, P.orange);
+  rect(ctx, cx + 8, 124, 3, 1, P.orangeDark);
+  rect(ctx, cx + 6, 124, 3, 1, P.orangeDark);
   // Pencil on the notebook page: orange shaft, wood tip, dark point, pink eraser.
-  rect(ctx, x - 10, y + 5, 1, 1, P.ink);
-  rect(ctx, x - 9, y + 4, 2, 2, P.creamDark);
-  rect(ctx, x - 7, y + 3, 6, 2, P.orange);
-  rect(ctx, x - 7, y + 4, 6, 1, P.orangeDark);
-  rect(ctx, x - 1, y + 3, 1, 2, P.pink);
+  rect(ctx, x - 9, y + 4, 1, 1, P.ink);
+  rect(ctx, x - 8, y + 3, 2, 2, P.creamDark);
+  rect(ctx, x - 6, y + 2, 6, 2, P.orange);
+  rect(ctx, x - 6, y + 3, 6, 1, P.orangeDark);
+  rect(ctx, x, y + 2, 1, 2, P.pink);
   // Paw over the pencil, with a soft shadow underneath.
   rect(ctx, x, y, 5, 3, P.creamLight);
   rect(ctx, x, y + 3, 5, 1, P.creamDark);
@@ -462,13 +471,13 @@ function pickFrame(activity: Activity, tick: number, rubbing: boolean): { frame:
     case 'sleep':
       return { frame: 'sleep', xShift: 0 };
     case 'water':
-      return { frame: 'drink', xShift: 0 };
+      return { frame: 'drinkBack', xShift: 0 };
     case 'food':
       return { frame: tick % 2 === 0 ? 'eat' : 'blink', xShift: tick % 2 === 0 ? 0 : 1 };
     case 'wheel':
       return { frame: tick % 2 === 0 ? 'walkA' : 'walkB', xShift: tick % 4 < 2 ? -1 : 1 };
     case 'work':
-      return { frame: tick % 4 === 0 ? 'blink' : 'idle', xShift: 0 };
+      return { frame: tick % 4 === 0 ? 'workBlink' : 'work', xShift: 0 };
     case 'feeling':
       return { frame: tick % 6 === 0 ? 'blink' : 'idle', xShift: 0 };
     default:
@@ -522,7 +531,7 @@ function drawRoom(
   if (activity === 'work') {
     // Manqi sits behind the table. Draw him first, so the tabletop hides his
     // lower body, then add the writing paw and pencil in front of it.
-    const writeFrame: HamsterFrameName = rubbing ? 'happy' : tick % 4 === 0 ? 'blink' : 'idle';
+    const writeFrame: HamsterFrameName = rubbing ? 'workHappy' : tick % 4 === 0 ? 'workBlink' : 'work';
     drawHamster(ctx, writeFrame, spot, 0);
     drawTable(ctx, true, tick);
     if (!rubbing) drawWritingHand(ctx, spot, tick);
@@ -536,7 +545,8 @@ function drawRoom(
     let frame: HamsterFrameName;
     let xShift = 0;
     if (rubbing) {
-      frame = 'happy';
+      // Keep his back to us while he drinks. Other spots get the happy face.
+      frame = !scene.walking && scene.target === 'water' ? 'drinkBack' : 'happy';
     } else if (scene.walking) {
       frame = tick % 2 === 0 ? 'walkA' : 'walkB';
     } else {
