@@ -21,6 +21,8 @@ export type HamsterFrameName =
   | 'drink'
   | 'drinkBack'
   | 'eat'
+  | 'eatBlink'
+  | 'eatHappy'
   | 'sleep'
   | 'happy'
   | 'work'
@@ -155,11 +157,15 @@ function buildHamster({ feet = 'stand', eyes = 'open', mouth = 'normal', dy = 0 
 }
 
 /**
- * Sitting hamster seen from the front for the work table. The head and cream
- * belly face the viewer. The table is drawn over the lower rows, and one arm
- * is not drawn here because the room paints the writing arm and pencil.
+ * Sitting hamster seen from the front. The head and cream belly face the
+ * viewer. The work table uses the resting arm; for eating the room paints both
+ * paws on the bowl rim instead.
  */
-function buildFrontHamster({ eyes = 'open', mouth = 'normal' }: { eyes?: Eyes; mouth?: 'normal' | 'smile' } = {}): PixelRect[] {
+function buildFrontHamster({
+  eyes = 'open',
+  mouth = 'normal',
+  arms = true,
+}: { eyes?: Eyes; mouth?: 'normal' | 'smile' | 'eat'; arms?: boolean } = {}): PixelRect[] {
   const P = HAMSTER_PALETTE;
   const rects: PixelRect[] = [];
   const add = (x: number, y: number, w: number, h: number, color: string) => {
@@ -217,6 +223,9 @@ function buildFrontHamster({ eyes = 'open', mouth = 'normal' }: { eyes?: Eyes; m
     add(13, 11, 2, 1, P.ink);
     add(15, 11, 2, 1, P.ink);
     add(17, 10, 1, 1, P.ink);
+  } else if (mouth === 'eat') {
+    add(13, 10, 4, 2, P.pink);
+    add(14, 11, 2, 1, P.orangeDark);
   } else {
     add(13, 10, 1, 1, P.ink);
     add(15, 10, 1, 1, P.ink);
@@ -245,10 +254,13 @@ function buildFrontHamster({ eyes = 'open', mouth = 'normal' }: { eyes?: Eyes; m
   add(10, 13, 4, 4, P.creamLight);
 
   // Resting arm on the viewer's left. The right arm writes with the pencil.
-  add(4, 12, 4, 5, P.orange);
-  add(4, 13, 1, 3, P.orangeLight);
-  add(5, 16, 4, 2, P.creamLight);
-  add(5, 18, 4, 1, P.creamDark);
+  // The eating frames leave both arms to the room, which puts the paws on the bowl.
+  if (arms) {
+    add(4, 12, 4, 5, P.orange);
+    add(4, 13, 1, 3, P.orangeLight);
+    add(5, 16, 4, 2, P.creamLight);
+    add(5, 18, 4, 1, P.creamDark);
+  }
 
   return rects;
 }
@@ -316,7 +328,9 @@ export const HAMSTER_FRAMES: Record<HamsterFrameName, PixelRect[]> = {
   walkB: buildHamster({ feet: 'walkB', eyes: 'open' }),
   drink: buildHamster({ eyes: 'blink', mouth: 'drink' }),
   drinkBack: buildBackHamster(),
-  eat: buildHamster({ eyes: 'open', mouth: 'eat' }),
+  eat: buildFrontHamster({ eyes: 'open', mouth: 'eat', arms: false }),
+  eatBlink: buildFrontHamster({ eyes: 'blink', mouth: 'normal', arms: false }),
+  eatHappy: buildFrontHamster({ eyes: 'happy', mouth: 'smile', arms: false }),
   sleep: buildHamster({ eyes: 'sleep', feet: 'none', dy: 2 }),
   happy: buildHamster({ eyes: 'happy', mouth: 'smile' }),
   work: buildFrontHamster({ eyes: 'open' }),
