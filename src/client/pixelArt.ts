@@ -157,9 +157,9 @@ function buildHamster({ feet = 'stand', eyes = 'open', mouth = 'normal', dy = 0 
 }
 
 /**
- * Sitting hamster seen from the front. The head and cream belly face the
- * viewer. The work table uses the resting arm; for eating the room paints both
- * paws on the bowl rim instead.
+ * Sitting hamster seen from the front for the work table. The head and cream
+ * belly face the viewer. The table is drawn over the lower rows, and one arm
+ * is not drawn here because the room paints the writing arm and pencil.
  */
 function buildFrontHamster({
   eyes = 'open',
